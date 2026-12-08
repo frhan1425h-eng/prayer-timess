@@ -1,0 +1,268 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="theme-color" content="#102c28">
+<meta name="description" content="مواقيت الصلاة والأذان في مدينة عرعر">
+<title>مواقيت الصلاة | عرعر</title>
+
+<style>
+*{box-sizing:border-box}
+body{
+ margin:0;
+ font-family:Tahoma,Arial,sans-serif;
+ background:#f3f6f3;
+ color:#20342f;
+}
+header{
+ background:linear-gradient(140deg,#102c28,#236052);
+ color:white;
+ padding:35px 22px 45px;
+ border-radius:0 0 30px 30px;
+ text-align:center;
+}
+header h1{font-size:27px;margin:8px}
+header p{color:#d5e7df}
+.date{font-size:14px;margin-top:22px;color:#e1eee8}
+.container{max-width:550px;margin:-22px auto 30px;padding:0 16px}
+.card{
+ background:white;
+ border-radius:20px;
+ padding:20px;
+ margin-bottom:16px;
+ box-shadow:0 4px 18px #183d3010;
+}
+.next{text-align:center}
+.next small{color:#71847b}
+.next h2{font-size:27px;color:#17634d;margin:12px}
+#countdown{font-size:29px;font-weight:bold;color:#b48b43}
+.prayer{
+ display:flex;
+ align-items:center;
+ justify-content:space-between;
+ padding:17px 12px;
+ border-bottom:1px solid #edf0ed;
+ font-size:17px;
+}
+.prayer:last-child{border:0}
+.prayer.active{
+ background:#eaf5ef;
+ border-radius:12px;
+ color:#17634d;
+ font-weight:bold;
+}
+.time{font-weight:bold;direction:ltr}
+.actions{display:flex;gap:10px}
+button{
+ flex:1;
+ border:0;
+ background:#17634d;
+ color:white;
+ border-radius:12px;
+ padding:14px 8px;
+ font-size:14px;
+ cursor:pointer;
+}
+button.secondary{background:#e8f0eb;color:#17634d}
+.note{text-align:center;color:#84938b;font-size:12px}
+footer{text-align:center;color:#84938b;font-size:12px;padding:20px}
+</style>
+</head>
+
+<body>
+
+<header>
+ <div>🕌</div>
+ <h1>مواقيت الصلاة</h1>
+ <p>مدينة عرعر - المملكة العربية السعودية</p>
+ <div class="date" id="date">جاري تحميل التاريخ...</div>
+</header>
+
+<main class="container">
+
+ <section class="card next">
+  <small>الصلاة القادمة</small>
+  <h2 id="nextPrayer">جاري الحساب...</h2>
+  <div id="countdown">--:--:--</div>
+  <small>الوقت المتبقي للصلاة القادمة</small>
+ </section>
+
+ <section class="card">
+  <h3>مواقيت الصلاة اليوم</h3>
+  <div id="prayers">
+   <p class="note">جاري تحميل مواقيت الصلاة...</p>
+  </div>
+ </section>
+
+ <section class="card">
+  <div class="actions">
+   <button onclick="loadTimes()">تحديث المواقيت ↻</button>
+   <button class="secondary" onclick="shareApp()">مشاركة التطبيق</button>
+  </div>
+ </section>
+
+ <p class="note" id="status">المواقيت حسب تقويم أم القرى</p>
+</main>
+
+<footer>
+ تقبل الله طاعتكم 🤍
+</footer>
+
+<script>
+const latitude = 30.9753;
+const longitude = 41.0381;
+const method = 4;
+
+const prayerNames = {
+ Fajr:"الفجر",
+ Dhuhr:"الظهر",
+ Asr:"العصر",
+ Maghrib:"المغرب",
+ Isha:"العشاء"
+};
+
+let prayerTimes = {};
+let nextTime = null;
+let timerInterval = null;
+
+function cleanTime(value){
+ return value.split(" ")[0];
+}
+
+function getPrayerDate(time){
+ const parts=time.split(":").map(Number);
+ const d=new Date();
+ d.setHours(parts[0],parts[1],0,0);
+ return d;
+}
+
+function formatDate(){
+ const now=new Date();
+ const gregorian=now.toLocaleDateString("ar-SA",{
+ weekday:"long",year:"numeric",month:"long",day:"numeric"
+ });
+ document.getElementById("date").textContent=gregorian;
+}
+
+async function loadTimes(){
+ const status=document.getElementById("status");
+ status.textContent="جاري تحديث المواقيت...";
+
+ try{
+  const now=new Date();
+  const date=[
+   String(now.getDate()).padStart(2,"0"),
+   String(now.getMonth()+1).padStart(2,"0"),
+   now.getFullYear()
+  ].join("-");
+
+  const url=`https://api.aladhan.com/v1/timings/${date}?latitude=${latitude}&longitude=${longitude}&method=${method}&timezonestring=Asia/Riyadh`;
+
+  const response=await fetch(url);
+  if(!response.ok) throw new Error("تعذر الاتصال بالخدمة");
+
+  const result=await response.json();
+  if(result.code!==200) throw new Error("تعذر تحميل المواقيت");
+
+  prayerTimes=result.data.timings;
+
+  const hijri=result.data.date.hijri;
+  document.getElementById("date").textContent=
+   new Date().toLocaleDateString("ar-SA",{weekday:"long"})+
+   " | "+hijri.day+" "+hijri.month.ar+" "+hijri.year+" هـ";
+
+  renderPrayers();
+  updateNextPrayer();
+
+  status.textContent="تم تحديث مواقيت الصلاة بنجاح";
+  if(timerInterval) clearInterval(timerInterval);
+  timerInterval=setInterval(updateNextPrayer,1000);
+
+ }catch(error){
+  status.textContent="تعذر تحميل المواقيت. تحقق من اتصال الإنترنت وحاول مجددًا.";
+  document.getElementById("prayers").innerHTML=
+   '<p class="note">تعذر الاتصال. اضغط تحديث المواقيت للمحاولة مجددًا.</p>';
+ }
+}
+
+function renderPrayers(){
+ const names=["Fajr","Dhuhr","Asr","Maghrib","Isha"];
+ document.getElementById("prayers").innerHTML=
+ names.map(name=>`
+  <div class="prayer" id="row-${name}">
+   <span>🕌 ${prayerNames[name]}</span>
+   <span class="time">${cleanTime(prayerTimes[name])}</span>
+  </div>
+ `).join("");
+}
+
+function updateNextPrayer(){
+ if(!prayerTimes.Fajr)return;
+
+ const names=["Fajr","Dhuhr","Asr","Maghrib","Isha"];
+ const now=new Date();
+ let upcoming=null;
+
+ names.forEach(name=>{
+  const t=getPrayerDate(cleanTime(prayerTimes[name]));
+  if(t>now && !upcoming) upcoming={name,time:t};
+ });
+
+ if(!upcoming){
+  const tomorrow=new Date(now);
+  tomorrow.setDate(tomorrow.getDate()+1);
+  const t=getPrayerDate(cleanTime(prayerTimes.Fajr));
+  t.setDate(t.getDate()+1);
+  upcoming={name:"Fajr",time:t};
+ }
+
+ document.querySelectorAll(".prayer").forEach(el=>{
+  el.classList.remove("active");
+ });
+
+ document.getElementById("nextPrayer").textContent=
+  prayerNames[upcoming.name];
+
+ if(upcoming.name && upcoming.time){
+  document.getElementById("row-"+upcoming.name)
+   ?.classList.add("active");
+ }
+
+ const diff=Math.max(0,upcoming.time-now);
+ const hours=Math.floor(diff/3600000);
+ const minutes=Math.floor((diff%3600000)/60000);
+ const seconds=Math.floor((diff%60000)/1000);
+
+ document.getElementById("countdown").textContent=
+  [hours,minutes,seconds].map(n=>String(n).padStart(2,"0")).join(":");
+}
+
+async function shareApp(){
+ if(navigator.share){
+  try{
+   await navigator.share({
+    title:"مواقيت الصلاة - عرعر",
+    text:"تابع مواقيت الصلاة في مدينة عرعر",
+    url:location.href
+   });
+  }catch(e){}
+ }else{
+  alert("يمكنك نسخ رابط التطبيق ومشاركته.");
+ }
+}
+
+formatDate();
+loadTimes();
+
+setInterval(()=>{
+ const today=new Date().toDateString();
+ if(window.lastDate!==today){
+  window.lastDate=today;
+  loadTimes();
+ }
+},60000);
+</script>
+
+</body>
+</html>
